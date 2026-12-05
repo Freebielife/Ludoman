@@ -6,6 +6,8 @@ from pathlib import Path
 
 from assets import MASTER
 from trades import POOLS
+from scripts.snapshot_codec import decode, encode
+from scripts.offline_snapshot import fit_snapshot
 
 root = Path(__file__).resolve().parent
 snapshot = json.loads((root / "data/snapshot.json").read_text())
@@ -39,6 +41,9 @@ if "rates" in snapshot:
     assert all(0 < price < 1000 for _, price in rates)
 page = (root / "index.html").read_text()
 payload = re.search(r'<script id="snapshot" type="application/json">(.*?)</script>', page, re.S)
-assert payload and json.loads(payload[1]) == snapshot
+assert payload
+assert len(page.encode()) <= 2_500_000
+view, _ = fit_snapshot(snapshot, 2_500_000 - len(page.encode()) + len(payload[1].encode()), encode)
+assert decode(payload[1]) == view
 assert not any(token in page for token in ("/*APP*/", "/*STYLE*/", "/*LOADER*/", "/*MARKET_CAP*/", "__LUDOMAN_ART__"))
 print("Snapshot and standalone page validated.")

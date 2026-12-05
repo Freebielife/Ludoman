@@ -12,6 +12,7 @@ import badges
 import domains
 import observatory
 import pools
+import supply
 import trades
 import trade_history
 
@@ -50,14 +51,22 @@ def refresh():
     snapshot = json.loads(DATA.read_text()) if DATA.exists() else {"schema": 1, "token": assets.MASTER}
     errors = []
     project_updated = False
-    for key, read in (("pools", pools.collect), ("vesting", observatory.vesting), ("staking", observatory.staking)):
-        if now - snapshot.get(key, {}).get("asOf", 0) >= PROJECT_DATA_INTERVAL:
+    for key, read in (("pools", lambda: pools.collect(now, snapshot.get('pools'))), ("vesting", lambda: supply.vesting(now)), ("staking", lambda: supply.staking(now, snapshot.get('staking')))):
+        status = snapshot.setdefault('refreshStatus', {}).get(key, {})
+        if now - int(status.get('attemptedAt', 0)) >= PROJECT_DATA_INTERVAL:
             try:
-                snapshot[key] = read(now)
+                snapshot[key] = read()
+                failed = bool(snapshot[key].get('failed'))
+                snapshot['refreshStatus'][key] = {'attemptedAt': now, 'ok': not failed, 'lastSuccess': snapshot[key]['asOf']}
+                if failed:
+                    errors.append(key)
                 project_updated = True
             except Exception as error:
                 errors.append(key)
+                snapshot['refreshStatus'][key] = {'attemptedAt': now, 'ok': False, 'lastSuccess': snapshot.get(key, {}).get('asOf')}
                 print(f"{key} FAILED: {error}", flush=True)
+        elif status.get('ok') is False:
+            errors.append(key)
     core_error_count = len(errors)
     for key in ("holders", "burns", "trades"):
         try:
@@ -114,7 +123,9 @@ def refresh():
         snapshot.update(schema=1, token=assets.MASTER, updated=now, errors=errors)
         DATA.parent.mkdir(exist_ok=True)
         save(DATA, snapshot)
-    return bool(errors)
+    # Optional daily catalogue outages remain visible in the snapshot without
+    # treating a successfully published core refresh as a failed workflow.
+    return bool(set(errors) - {'pools', 'staking', 'vesting'})
 
 
 if __name__ == "__main__":

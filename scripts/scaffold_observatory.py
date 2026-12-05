@@ -348,6 +348,8 @@ def artwork(cfg):
 
 
 def page_html(source, cfg):
+    # The frozen hero contains the Ludoman-specific KITO deep link; isolate it.
+    source = source.replace('ref_freebie_EQDbKihXMZuNfl7m7VcNrHIyYYYgCFPhccIqNN_ocNn-PBCb', 'ref_freebie_'+cfg['master'])
     symbol = html.escape(cfg["symbol"])
     telegram_button = (
         '<a href="' + html.escape(cfg["links"]["telegram"], quote=True) +
@@ -853,7 +855,9 @@ def scaffold(config_path, output):
         raise ProjectError("Refusing to overwrite the original Ludoman repository")
     output.mkdir(parents=True, exist_ok=True)
     for relative in CORE:
-        src = ROOT / relative
+        # Historical factory only: live Ludoman is no longer the template.
+        frozen = ROOT / 'legacy-reference' / relative
+        src = frozen if frozen.is_file() else ROOT / relative
         if not src.is_file():
             raise ProjectError("Missing reference: " + relative)
         dest = output / relative

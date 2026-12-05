@@ -14,6 +14,7 @@ RAW_ADDRESS = re.compile(r"-?[0-9]+:[0-9a-f]{64}")
 DOMAIN = re.compile(r"(?!(?:[a-z0-9-]+\.)*socool\.ton$)(?:[a-z0-9-]+\.)+ton")
 BURN_NOTIFICATION = "0x7bdd97de"
 HOLDER_LIMIT = 100
+DECIMALS = 9
 
 
 def fetch(path, attempts=3, *, api=API):

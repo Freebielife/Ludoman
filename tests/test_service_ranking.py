@@ -25,9 +25,11 @@ class ServiceAndNavigationTests(unittest.TestCase):
 
     def test_pool_navigation_differentiates_dex_from_analytics(self):
         html = (ROOT / "web" / "page.html").read_text()
-        for url in ("https://app.ston.fi/pools/", "https://dedust.io/pools/",
-                    "https://www.geckoterminal.com/ton/pools/"):
-            self.assertIn(url, html)
+        js = (ROOT / "web" / "app.js").read_text()
+        self.assertIn('https://gram.org/address/', js)
+        self.assertIn('https://dexscreener.com/ton/', js)
+        self.assertNotIn('https://dedust.io/pools/', html)
+        self.assertIn('id="discoveredPools"', html)
         self.assertIn('data-brand="ton"', html)
         self.assertIn('data-brand="gram"', html)
 

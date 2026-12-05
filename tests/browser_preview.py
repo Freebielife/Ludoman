@@ -6,6 +6,7 @@ Runs against the generated index.html over a temporary localhost server.
 from __future__ import annotations
 
 import functools
+import os
 import http.server
 from pathlib import Path
 import threading
@@ -23,9 +24,9 @@ def main() -> None:
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+            browser = playwright.chromium.launch(headless=True, args=["--no-sandbox"], executable_path=os.environ.get("CHROME_BIN"))
             try:
-                for width in (360, 390, 768, 1280):
+                for width in (320, 390, 800, 1280):
                     page = browser.new_page(viewport={"width": width, "height": 900})
                     errors = []
                     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -58,7 +59,7 @@ def main() -> None:
                     assert page.locator("#nav a[href='#pools']").count() == 1
                     assert page.locator("#nav a[href='#supply']").count() == 1
                     assert page.locator("#supply").evaluate("(el) => el.offsetTop") > page.locator("#wallets").evaluate("(el) => el.offsetTop")
-                    assert page.locator("#supply .supplyUsd").count() == 2
+                    assert page.locator("#supply .supplyCard").count() == 2
                     assert page.locator("#pools .poolCard.dex-ston").count() >= 1
                     assert page.locator("#pools .poolCard.dex-dedust").count() >= 1
                     assert page.locator("#pools .poolCard .brandGlyph").count() >= 2
@@ -66,11 +67,11 @@ def main() -> None:
                     assert page.evaluate("Boolean(window.OBSERVATORY_ICON_PACK?.telegram && window.OBSERVATORY_ICON_PACK?.github)")
                     # Approved emoji imagery is a self-contained, color WebP sprite.
                     assert page.evaluate("Boolean(window.OBSERVATORY_BRAND_ATLAS?.positions?.gram)")
-                    assert page.locator('.introLinks a[href*="t.me"] .brandGlyph .brandTile').count() == 1
-                    assert page.locator('#links .brandGlyph .brandTile').count() >= 4
-                    assert page.locator('.brand .brandMark .brandTile').count() == 1
-                    assert page.locator('#pools .poolCard .dexMarks .brandTile').count() >= 2
-                    assert page.locator('#supply .brandGlyph .brandTile').count() == 2
+                    assert page.locator('.introLinks a').count() == 2
+                    assert page.locator('#links .brandGlyph').count() >= 4
+                    assert page.locator('.brand .brandMark > *').count() == 0
+                    assert page.locator('#pools .poolCard .dexMarks .flagFace').count() >= 2
+                    assert page.locator('#supply .supplySource .flagFace').count() == 2
                     assert page.locator('#links .brandGlyph img').count() >= 1
                     assert page.evaluate("""async () => {
                       const picture = new Image();
@@ -112,17 +113,22 @@ def main() -> None:
                     assert page.locator("#feed .operationRow.trade-sell .trendMini").count() > 0
                     assert page.locator("#feed .operationRow.trade-buy .trendArrow").count() > 0
                     assert page.locator("#feed .operationRow.trade-sell .trendArrow").count() > 0
-                    assert page.locator("#feed .operationRow.trade-buy .operationWatermark .brandTile").count() >= 3
-                    assert page.locator("#feed .operationRow.trade-sell .operationWatermark .brandTile").count() >= 3
+                    assert page.locator("#feed .operationRow.trade-buy .operationWatermark .brandGlyph").count() >= 3
+                    assert page.locator("#feed .operationRow.trade-sell .operationWatermark .brandGlyph").count() >= 3
                     assert page.locator("#stats .statHeading .trendArrow").count() == 2
                     assert page.locator("#stats .statFire").count() == 1
-                    assert page.locator("#market .marketChain .brandTile").count() == 3
-                    assert page.locator(".heroChain .brandTile").count() == 1
-                    assert page.locator("#activity .dexTag .brandTile").count() == 2
+                    assert page.locator("#market .marketChain .brandGlyph").count() == 3
+                    assert page.locator(".heroChain .brandGlyph").count() == 2
+                    assert page.locator("#activity .dexTag .brandGlyph").count() == 2
                     assert page.locator("#wallets .badgeLegend dt .badgePreview").count() >= 5
-                    assert page.locator('#pools .knownPools a[href^="https://dedust.io/pools/"]').count() >= 1
-                    assert page.locator('#pools .knownPools a[href^="https://app.ston.fi/pools/"]').count() >= 1
-                    assert page.locator('#pools .knownPools a[href*="geckoterminal.com"]').count() >= 1
+                    assert page.locator('#pools .venue').count() == 4
+                    assert page.locator('#pools .venue[open]').count() == 0
+                    assert page.locator('#pools .poolActions a[href^="https://gram.org/address/"]').count() >= 2
+                    assert page.locator('#marketFacts').count() == 0
+                    assert page.locator('.tradeActions a[href*="TrenchingApp"]').get_attribute('href') == page.locator('.contractActions a[href*="TrenchingApp"]').get_attribute('href')
+                    page.locator('.venue summary').first.click()
+                    assert page.locator('.venue[open]').count() == 1
+                    page.locator('.venue summary').first.click()
                     assert page.locator("#links a.brandedLink").first.evaluate(
                         "(a) => getComputedStyle(a, '::after').content"
                     ) in ("none", "normal", '""')
@@ -136,7 +142,7 @@ def main() -> None:
                         page.locator("#dexFilters button").nth(index).click()
                         assert page.locator("#feed .opDex").count() == 10
                         assert set(page.locator("#feed .opDex").all_text_contents()) == {label}
-                        assert page.locator("#feed .opDex .brandTile").count() == 10
+                        assert page.locator("#feed .opDex .flagFace").count() == 10
                         page.locator("#more").click()
                         assert page.locator("#feed .operationRow").count() == 50
                         assert set(page.locator("#feed .opDex").all_text_contents()) == {label}
