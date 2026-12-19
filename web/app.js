@@ -1202,7 +1202,7 @@ function renderChartControls(){
    try{localStorage.setItem("observatory-ludoman-currency",currency)}catch{}
    renderChartControls();chart();
  });
- select("periods",t("periodNames"),period,i=>{period=i;renderChartControls();chart()});
+ select("periods",t("periodNames"),period,i=>{period=i;renderChartControls();chart();if(snapshot.offlinePreview&&snapshot.trades?.since>snapshot.trades.asOf-ranges[i])refresh({full:true})});
 }
 function render(){
  for(const node of document.querySelectorAll('[data-t="navMarket"],[data-t="price"],[data-t="wallets"],[data-t="summary"],[data-t="activity"],[data-t="navLiquidity"],[data-t="links"],[data-t="supplyTitle"],[data-t="navSupply"],#badgeFilterToggle,#copy,#syncStatus,#refreshData,#pools-title,.tradeActions [data-t="projectChannel"]'))node.classList.add("withOldIcon");

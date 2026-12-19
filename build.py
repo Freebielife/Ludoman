@@ -6,6 +6,7 @@ from pathlib import Path
 from scripts.icon_pack import embedded_script
 from scripts.snapshot_codec import encode, decode
 from scripts.offline_snapshot import fit_snapshot
+from scripts.client_snapshot import write_client_snapshot
 
 root = Path(__file__).resolve().parent
 data = root / "data/snapshot.json"
@@ -44,3 +45,5 @@ assert len(result.encode()) <= limit
 temporary = root / "index.html.tmp"
 temporary.write_text(result)
 temporary.replace(root / "index.html")
+
+write_client_snapshot(root, snapshot)
