@@ -67,3 +67,8 @@ python3 scripts/scaffold_observatory.py --config /path/to/new-token.json --outpu
 New sites use the contract-driven generator described in [FOUNDATION_V1.md](docs/FOUNDATION_V1.md). It generates isolated sources, collects data and verifies one standalone HTML. Holders start at 10 and expand to top 20. Existing Ludoman and KITO outputs are not migrated by these factory changes.
 
 Branding is required for new sites: the hero logo must come from token metadata or the project website, section flags must be explicitly selected independently, and the project's Telegram channel must be present. See [BRANDING_STANDARD.md](docs/BRANDING_STANDARD.md).
+
+
+## V2 completion, 20 December 2026
+
+See [release details and data limitations](docs/V2-20261220.md) and the [canonical change specification](docs/TON-observatories-changes.md). Run `python3 qa/v2_acceptance.py` after building for mobile/desktop and offline acceptance.
