@@ -87,3 +87,10 @@ test('all-pool daily stats do not depend on raw DeDust completeness',()=>{
  assert.equal(marketStats(s).trades_sell,2);
  s.market.stats.asOf=now-86401;assert.equal(marketStats(s),null);
 });
+test('partial boundary candles cannot count trades outside the requested window',()=>{
+ const s=indexedFixture(),end=s.market.asOf,start=end-120;
+ s.market.recent={asOf:end,coveredSince:start-100,rows:[{pool:PRIMARY,time:start-1,volume_usd:90},{pool:PRIMARY,time:end-20,volume_usd:10}]};
+ const d=marketCapSeries(s,120,60,'USD');
+ assert.equal(d.volumeComplete,true);assert.equal(d.tradeCount,1);assert.equal(d.volumeRows.reduce((n,r)=>n+r.volume,0),10);
+ delete s.market.recent;const missing=marketCapSeries(s,120,60,'USD');assert.equal(missing.volumeComplete,false);
+});

@@ -490,12 +490,12 @@ function volumeBars(start,end,width,left,right,model){
  if(model?.candleRows){
    const bins=Array(30).fill(0),step=(end-start)/30;
    // Whole original candles only; do not invent intrabar buy/sell splits.
-   for(const r of model.candleRows)if(r.time>=start&&r.time<=end)bins[Math.min(29,Math.floor((r.time-start)/step))]+=r.volume;
-   $("volumeBuys").textContent=t("volumeTitle")+" · "+bins.reduce((a,b)=>a+b,0).toLocaleString(lang,{maximumFractionDigits:2})+" USD";
+   for(const r of model.volumeRows)if(r.time>=start&&r.time<=end)bins[Math.min(29,Math.floor((r.time-start)/step))]+=r.volume;
+   $("volumeBuys").textContent=t("volumeTitle")+" · "+(model.volumeComplete?bins.reduce((a,b)=>a+b,0).toLocaleString(lang,{maximumFractionDigits:2})+" USD":"—");
    $("volumeSells").textContent="";
    const peak=Math.max(...bins),plot=svg("svg",{viewBox:"0 0 "+width+" 58",preserveAspectRatio:"none",role:"img","aria-label":t("volumeTitle")});
    bins.forEach((value,i)=>{if(!value||!peak)return;const bar=svg("rect",{x:left+i*(right-left)/30,y:56-value/peak*52,width:Math.max(1,(right-left)/30-1),height:value/peak*52,fill:"#57cba1"});const title=svg("title",{});title.textContent=stamp(start+i*step)+" · "+value.toLocaleString(lang,{maximumFractionDigits:2})+" USD";bar.append(title);plot.append(bar)});
-   $("volumeEmpty").hidden=peak>0;$("tradeVolume").replaceChildren(...(peak>0?[plot]:[]));return;
+   $("volumeEmpty").hidden=peak>0||!model.volumeComplete;$("tradeVolume").replaceChildren(...(peak>0?[plot]:[]));return;
  }
 
  const main=$("tradeVolume");

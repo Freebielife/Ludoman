@@ -50,11 +50,12 @@ def candles(value, now, resolution, duration):
 
 
 def recent(value, now):
-    rows, omitted = [], 0
+    rows, omitted, floors = [], 0, []
     for row in value:
         # Older index entries may omit tx: keep them out of the linked activity feed.
         if not isinstance(row.get('tx'), str) or not re.fullmatch('[0-9a-fA-F]{64}', row['tx']):
             omitted += 1
+            floors.append(finite(row['time'], integer=True)+1)
             continue
         time = finite(row['time'], integer=True)
         if time > now or time < now-366*DAY or not isinstance(row['is_buy'], bool) or not re.fullmatch('[0-9a-fA-F]{64}', row['tx']):
@@ -63,7 +64,8 @@ def recent(value, now):
         canonical_address(row['wallet']); canonical_address(row['pool'])
         rows.append(row)
     if not rows: raise ValueError('Empty market trades')
-    return {'asOf': now, 'rows': rows, 'omitted': omitted}
+    return {'asOf': now, 'rows': rows, 'omitted': omitted,
+            'coveredSince': max([min(finite(r['time'], integer=True) for r in value)+1, *floors])}
 
 
 def collect(previous, now):

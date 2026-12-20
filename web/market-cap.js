@@ -41,8 +41,13 @@
     const observed=section.candles.filter(r=>r.time<=end&&r.trades>0).at(-1);
     const exact=(market.recent?.rows||[]).filter(r=>r.pool===PRIMARY&&r.time<=end).sort((a,b)=>b.time-a.time)[0];
     const latest=exact?{time:exact.time}:observed?{time:observed.time}:null;
-    return {supply,end,start,latest,latestCap:rows.at(-1).close*supply,points:reduced,
-      change:(rows.at(-1).close/rows[0].open-1)*100,partial:false,tradeCount:rows.reduce((n,r)=>n+r.trades,0),
+    const recent=market.recent;
+    const exactVolume=recent&&recent.asOf>=end&&Number.isFinite(recent.coveredSince)&&recent.coveredSince<=start;
+    const volumeRows=exactVolume?recent.rows.filter(r=>r.pool===PRIMARY&&r.time>=start&&r.time<=end).map(r=>({time:r.time,volume:r.volume_usd})):
+      rows.filter(r=>r.time>=start).map(r=>({time:r.time,volume:r.volume}));
+    const volumeComplete=exactVolume||rows[0].time>=start||rows[0].volume===0;
+    return {supply,end,start,latest,latestCap:rows.at(-1).close*supply,points:reduced,volumeRows,volumeComplete,
+      change:(rows.at(-1).close/rows[0].open-1)*100,partial:false,tradeCount:exactVolume?volumeRows.length:rows.reduce((n,r)=>n+r.trades,0),
       low:Math.min(...rows.map(r=>r.low))*supply,high:Math.max(...rows.map(r=>r.high))*supply,candleRows:rows,resolution};
   }
   function marketCapSeries(snapshot, duration, buckets=60, currency="GRAM"){
