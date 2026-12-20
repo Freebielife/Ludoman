@@ -1126,6 +1126,9 @@ function poolCard(pool,section) {
    card.append(el("p",(ru?"Ликвидность · ":"Liquidity · ")+amount));
  }
  for(const r of pool.reserves||[])card.append(el("small",r.amount.toLocaleString(lang,{maximumSignificantDigits:7})+" "+r.symbol));
+ if(Number.isFinite(pool.volume24hUsd))card.append(el("small",(ru?"Объём 24 ч · ":"Volume 24h · ")+format(pool.volume24hUsd,2)+" USD · "+(pool.volumeSource||pool.source||"")+" · "+stamp(pool.volumeAsOf||pool.asOf)));
+ if(pool.swapCheckedAt)card.append(el("small","Swap.coffee · "+stamp(pool.swapCheckedAt)));
+ if(pool.indexDisagreement)card.append(el("small",ru?"Источники расходятся; оценка требует проверки":"Sources disagree; valuation requires verification"));
  const proofTime=pool.asOf;
  const saved=proofTime<section.asOf?(ru?"Последние известные данные · ":"Last known data · "):"";
  card.append(el("small",proofTime?saved+(pool.source||section.source||"GeckoTerminal")+" · "+stamp(proofTime):(ru?"Подтверждённый настроенный пул; ликвидность не проверена":"Configured verified pool; liquidity unchecked")));
@@ -1140,15 +1143,18 @@ function poolCard(pool,section) {
  card.append(actions);
  return card;
 }
-function normalizeVenue(dex){const v=String(dex).toLowerCase();return v.includes("ston.fi")?"STON.fi":v.includes("dedust")?"DeDust":v.includes("tonco")?"TONCO":v.includes("moon")?"Moon.cx":dex;}
+function normalizeVenue(dex){const v=String(dex).toLowerCase();return v.replace(/[^a-z]/g,"")==="swapcoffee"?"Swap.coffee":v.includes("ston.fi")?"STON.fi":v.includes("dedust")?"DeDust":v.includes("tonco")?"TONCO":v.includes("moon")?"Moon.cx":dex;}
 function renderPools() {
  const section=snapshot.pools||{},ru=lang==="ru",container=$("discoveredPools");
  const seen=new Set((section.rows||[]).map(p=>rawLookupAddress(p.address)));
  const available=[...(section.rows||[]),...configuredPools.filter(p=>!seen.has(rawLookupAddress(p.address)))];
  const open=new Set(Array.from(container.querySelectorAll("details[open]"),d=>d.dataset.venue));
  const groups=[];
- for(const [venue,brand] of Object.entries(venueBrands)){
-   const rows=available.filter(p=>normalizeVenue(p.dex)===venue && rawLookupAddress(p.address))
+ const venues={...venueBrands};
+ for(const pool of (section.rows||[])){const name=normalizeVenue(pool.dex);if(!(name in venues))venues[name]=null;}
+ for(const [venue,brand] of Object.entries(venues)){
+   const unique=[...new Map(available.map(p=>[rawLookupAddress(p.address),p])).values()];
+   const rows=unique.filter(p=>normalizeVenue(p.dex)===venue && rawLookupAddress(p.address))
      .map(p=>({...p,liquidityUsd:typeof p.liquidityUsd==="string"&&p.liquidityUsd.trim()!==""&&Number.isFinite(Number(p.liquidityUsd))?Number(p.liquidityUsd):p.liquidityUsd}));
    rows.sort((a,b)=>poolOrder(a)-poolOrder(b)||(b.liquidityUsd||0)-(a.liquidityUsd||0)||a.address.localeCompare(b.address));
    const details=el("details",undefined,"venue");
@@ -1176,7 +1182,7 @@ function renderSupply(){
  const heading=locked&&staked?t("supplyTitle"):locked?(ru?"Заморозка":"Locks"):(ru?"Стейкинг":"Staking");
  section.querySelector("h2").textContent=nav.textContent=heading;
  const model=marketCapSeries(snapshot,30*day,60,"USD"), total=Number(snapshot.holders?.totalSupply);
- const price=model.latestCap>0&&total>0&&snapshot.trades.asOf-model.latest?.time<=2*day?model.latestCap/total:null;
+ const price=model.latestCap>0&&total>0&&Date.now()/1000-(model.latest?.time||0)<=7200?model.latestCap/total:null;
  const grid=section.querySelector(".supplyGrid");grid.classList.toggle("singleSupply",locked!==staked);
  const cards=[];
  for(const [proof,amount,label] of [[frozen,frozen?.reserved,ru?"Заморозка":"Locks"],[staking,staking?.principal,ru?"Стейкинг":"Staking"]]){
@@ -1204,10 +1210,44 @@ function renderChartControls(){
  });
  select("periods",t("periodNames"),period,i=>{period=i;renderChartControls();chart();if(snapshot.offlinePreview&&snapshot.trades?.since>snapshot.trades.asOf-ranges[i])refresh({full:true})});
 }
+function renderBurnSummary(){
+ const ru=lang==="ru", seen=new Set(), sums={burns:0n,zeroBurns:0n}, counts={burns:0,zeroBurns:0};
+ for(const key of ["burns","zeroBurns"]){
+  for(const row of snapshot[key]?.rows||[]){
+   if(!row.tx||seen.has(row.tx))continue;
+   const value=String(row.ludoman??"");
+   if(!/^\d+(?:\.\d{1,9})?$/.test(value))continue;
+   seen.add(row.tx);sums[key]+=tokenUnits(value);counts[key]++;
+  }
+ }
+ const complete=key=>!!snapshot[key] && (snapshot[key].complete===true || snapshot[key].since===1)
+   && !(snapshot.errors||[]).includes(key) && Date.now()/1000-(snapshot[key].asOf||0)<=86400;
+ const formatUnits=n=>{
+  const base=n/1000000000n, fraction=String(n%1000000000n).padStart(9,"0").replace(/0+$/,"");
+  return base.toLocaleString(lang)+(fraction? (ru?",":".")+fraction:"");
+ };
+ $("burnTitle").textContent=$("burnNav").textContent=ru?"Сожжено":"Burned";
+ const total=sums.burns+sums.zeroBurns;
+ $("burnSummary").replaceChildren(...[
+  [ru?"Сожжено контрактом":"Burned via contract",sums.burns,complete("burns"),counts.burns],
+  [ru?"На нулевой адрес":"Sent to zero address",sums.zeroBurns,complete("zeroBurns"),counts.zeroBurns],
+  [ru?"Итого сожжено":"Total burned",total,complete("burns")&&complete("zeroBurns"),seen.size]
+ ].map(([label,amount,full,count])=>{
+  const line=el("div",undefined,"burnLine"), value=el("span",undefined,"burnValue");
+  const text=!count&&!full?(ru?"Нет данных":"No data"):
+   (!full?(ru?"Не менее ":"At least "):"")+formatUnits(amount)+" LUDOMAN";
+  value.append(brandMarkNode("ludoman"),el("strong",text));line.append(el("span",label,"burnLabel"),value);return line;
+ }));
+ const model=marketCapSeries(snapshot,2*day,60,"USD"), supply=Number(snapshot.holders?.totalSupply);
+ const price=total>0n&&supply>0&&model.latestCap>0&&Date.now()/1000-(model.latest?.time||0)<=7200?model.latestCap/supply:null;
+ const proofs=["burns","zeroBurns"].filter(k=>snapshot[k]).map(k=>(k==="burns"?(ru?"Контракт: ":"Contract: "):(ru?"Нулевой адрес: ":"Zero address: "))+stamp(snapshot[k].asOf));
+ $("burnValuation").textContent=proofs.join(" · ")+(price===null?"":" · ≈ "+format(Number(total)/1e9*price,2)+" USD");
+}
+
 function render(){
  for(const node of document.querySelectorAll('[data-t="navMarket"],[data-t="price"],[data-t="wallets"],[data-t="summary"],[data-t="activity"],[data-t="navLiquidity"],[data-t="links"],[data-t="supplyTitle"],[data-t="navSupply"],#badgeFilterToggle,#copy,#syncStatus,#refreshData,#pools-title,.tradeActions [data-t="projectChannel"]'))node.classList.add("withOldIcon");
  document.documentElement.lang=lang;document.querySelectorAll("[data-t]").forEach(n=>n.textContent=t(n.dataset.t));for(const l of ["ru","en"]){$(l).classList.toggle("on",l===lang);$(l).setAttribute("aria-pressed",l===lang);$(l).onclick=()=>{lang=l;try{localStorage.setItem("observatory-ludoman-lang",l)}catch{}render()}}
- renderChartControls();$("badgeFilterSearch").placeholder=t("filterSearchPlaceholder");$("copy").textContent=t("copy");$("contract").href="https://gram.org/jetton/"+MASTER;$("contractAddress").textContent=MASTER;updateBurnTotals();chart();stats();list();ranks();renderLookup();renderSupply();renderPools();decorateBrandLinks();renderSyncStatus()}
+ renderChartControls();$("badgeFilterSearch").placeholder=t("filterSearchPlaceholder");$("copy").textContent=t("copy");$("contract").href="https://gram.org/jetton/"+MASTER;$("contractAddress").textContent=MASTER;updateBurnTotals();chart();stats();list();ranks();renderLookup();renderSupply();renderBurnSummary();renderPools();decorateBrandLinks();renderSyncStatus()}
 $("copy").onclick=async()=>{try{await navigator.clipboard.writeText(MASTER);$("copy").textContent=t("copied")}catch{window.prompt(t("copy"),MASTER)}};
 $("walletSearchForm").onsubmit=findWallet;
 $("largeTrades").onchange=$("minTradeSize").oninput=()=>{expanded=false;list()};
@@ -1262,6 +1302,7 @@ const refresh=createSnapshotLoader({
     list();ranks();renderLookup();
   }
   if(any("vesting","staking","holders","trades","rates","methodology","errors"))renderSupply();
+  if(any("burns","zeroBurns","trades","holders","rates","errors"))renderBurnSummary();
   if(any("pools")){renderPools();decorateBrandLinks();}
 
  },

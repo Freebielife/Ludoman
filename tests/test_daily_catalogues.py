@@ -7,6 +7,12 @@ from badges import POOL_RAW
 
 
 class DailyCatalogueTests(unittest.TestCase):
+    def setUp(self):
+        for name, value in [('swap_catalog', {'groups': [{'total_count': 0, 'pools': []}], 'top': []}), ('by_address', ([], []))]:
+            mock = patch.object(pools, name, return_value=value)
+            mock.start()
+            self.addCleanup(mock.stop)
+
     def test_main_jvault_principal_replaces_catalogue_tvl(self):
         main = {'asOf': 100, 'principal': '12', 'active': '8'}
         jvault = {'asOf': 100, 'source': 'JVault', 'principal': '10', 'positions': {POOL_RAW: '8', '0:'+'1'*64: '2'}}
