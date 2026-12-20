@@ -12,6 +12,7 @@ import badges
 import domains
 import observatory
 import pools
+import swap_market
 import supply
 import trades
 import trade_history
@@ -50,6 +51,16 @@ def refresh():
     now = int(time.time())
     snapshot = json.loads(DATA.read_text()) if DATA.exists() else {"schema": 1, "token": assets.MASTER}
     errors = []
+    # Save independent market data before slow on-chain enrichment.
+    try:
+        snapshot['market']=swap_market.collect(snapshot.get('market',{}),now)
+        if snapshot['market'].get('failed'): errors.append('market')
+        snapshot.update(schema=1,token=assets.MASTER,updated=now)
+        save(DATA,snapshot)
+        print('market SAVED',flush=True)
+    except (OSError,ValueError,KeyError,TypeError,RuntimeError) as error:
+        errors.append('market')
+        print('market FAILED:',type(error).__name__,str(error)[:160],flush=True)
     project_updated = False
     for key, read in (("pools", lambda: pools.collect(now, snapshot.get('pools'))), ("vesting", lambda: supply.vesting(now)), ("staking", lambda: supply.staking(now, snapshot.get('staking')))):
         status = snapshot.setdefault('refreshStatus', {}).get(key, {})

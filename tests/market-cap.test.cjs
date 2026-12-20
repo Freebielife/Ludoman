@@ -44,3 +44,46 @@ test('USD stays empty without rates and GRAM remains available',()=>{
  assert.equal(marketCapSeries(s,100,60,'USD').latestCap,null);
  assert.equal(marketCapSeries(s,100).latestCap,10000);
 });
+
+const {marketStats,valuationAxisLabels}=require('../web/market-cap.js');
+const PRIMARY='EQDUK1q0zadi3cWKYZrqtIIavMazqgYKIFYRDBBhlIPTxQAV';
+test('primary coverage remains usable when a separate DeDust pool is unavailable',()=>{
+ const s=snapshot([{...row(90,100),pool:PRIMARY},{...row(190,50),pool:PRIMARY}]);
+ s.trades.since=200;s.trades.complete=false;s.trades.coveredPools={[PRIMARY]:1};s.trades.poolAsOf={[PRIMARY]:200};s.trades.failed=['missing-dedust'];
+ const d=marketCapSeries(s,100);assert.equal(d.partial,false);assert.equal(d.change,100);
+});
+test('another STON.fi pair cannot change the primary-pool valuation',()=>{
+ const s=snapshot([{...row(190,50),dex:'STON.fi',pool:PRIMARY},{...row(195,1),dex:'STON.fi',pool:'other'}]);
+ assert.equal(marketCapSeries(s,100).latestCap,20000);
+});
+test('small price range produces distinct valuation axis ticks in both languages',()=>{
+ for(const lang of ['ru','en']){
+  const labels=valuationAxisLabels(56228,56313,4,lang);assert.equal(new Set(labels).size,4);
+  assert(labels.every(x=>x.length<18));
+ }
+});
+const indexedFixture=()=>{
+ const now=Math.floor(Date.now()/1000/60)*60+30;
+ const candles=[{time:now-150,open:2,high:8,low:1,close:3,volume:20,trades:1},{time:now-90,open:3,high:3,low:3,close:3,volume:0,trades:0},{time:now-30,open:3,high:3,low:3,close:3,volume:0,trades:0}];
+ return {token:'LUDO',holders:{totalSupply:'100'},market:{token:'LUDO',primaryPool:PRIMARY,asOf:now,candles:{usd:{minute:{pool:PRIMARY,asOf:now,resolution:60,candles}},ton:{minute:{pool:PRIMARY,asOf:now,resolution:60,candles:candles.map(r=>({...r,open:r.open*2,high:r.high*2,low:r.low*2,close:r.close*2}))}}}}};
+};
+test('OHLC retains spikes while flat fill does not become a fresh trade',()=>{
+ const s=indexedFixture(),d=marketCapSeries(s,120,1,'USD');
+ assert.equal(d.latestCap,300);assert.equal(d.low,100);assert.equal(d.high,800);assert.equal(d.change,50);assert.equal(d.tradeCount,1);
+ assert.equal(d.latest.time,s.market.asOf-150);assert.equal(d.partial,false);assert(d.points.some(p=>p.observed===false));
+ assert(d.points.some(p=>p.cap===800));assert.equal(marketCapSeries(s,120,1,'GRAM').latestCap,600);
+});
+test('missing leading candles falls back to a coarser complete interval',()=>{
+ const s=indexedFixture(),short=s.market.candles.ton.minute;s.market.candles.ton.hour={...short,resolution:3600,candles:[{time:short.asOf-3600,open:1,high:2,low:1,close:2,trades:1,volume:1}]};
+ short.candles=short.candles.slice(-1);
+ const d=marketCapSeries(s,120,1,'GRAM');assert.equal(d.resolution,3600);assert.equal(d.latestCap,200);
+});
+test('wrong candle pool and insufficient history cannot supply an indexed chart',()=>{
+ const s=indexedFixture();assert.equal(marketCapSeries(s,10000,1,'USD').candleRows,undefined);
+ s.market.candles.usd.minute.pool='wrong';assert.equal(marketCapSeries(s,120,1,'USD').candleRows,undefined);
+});
+test('all-pool daily stats do not depend on raw DeDust completeness',()=>{
+ const now=Date.now()/1000,s=indexedFixture();s.trades={complete:false};s.market.stats={asOf:now,from:now-86400,to:now,volume_total:14,volume_buy:8,volume_sell:6,trades_total:4,trades_buy:2,trades_sell:2,unique_traders:3,unique_buyers:2,unique_sellers:2};
+ assert.equal(marketStats(s).trades_sell,2);
+ s.market.stats.asOf=now-86401;assert.equal(marketStats(s),null);
+});

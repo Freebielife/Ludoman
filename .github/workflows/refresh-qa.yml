@@ -35,3 +35,12 @@ jobs:
         run: |
           python qa/refresh_mobile.py
           python qa/v2_acceptance.py
+          python qa/market_acceptance.py
+      - name: Store review page and screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: ludoman-market-review
+          path: |
+            index.html
+            build/market-review-*.png
+          retention-days: 7
