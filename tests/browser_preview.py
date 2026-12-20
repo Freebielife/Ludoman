@@ -91,7 +91,9 @@ def main() -> None:
                     assert page.locator("#feed .operationRow .opAmounts").count() > 0
                     assert page.locator("#feed .operationRow .opAmountValue").count() >= 2
                     # Show exactly ten recent transactions initially; expand/collapse via one footer control.
-                    total = page.evaluate("(snapshot.trades?.rows?.length ?? 0) + burnRows().length")
+                    # Count the selected input feed, not the independent raw archive.
+                    active_rows=page.evaluate("snapshot.market?.recent?.rows ?? snapshot.trades?.rows ?? []")
+                    total=len(active_rows)+page.evaluate("burnRows().length")
                     initial_count = min(10, total)
                     assert page.locator("#feed .operationRow").count() == initial_count
                     assert page.locator("#feed .operationRow .opToggle, #feed .operationRow .opMobile").count() == 0
@@ -141,7 +143,8 @@ def main() -> None:
                     # Venue filters must combine with transaction kinds before pagination.
                     for index, label in ((1, "STON.fi"), (2, "DeDust")):
                         page.locator("#dexFilters button").nth(index).click()
-                        available=page.evaluate("label=>snapshot.trades.rows.filter(r=>r.dex===label).length",label)
+                        prefix='stonfi' if label=='STON.fi' else 'dedust'
+                        available=sum(1 for r in active_rows if r.get('dex')==label or r.get('dex','').startswith(prefix))
                         assert page.locator("#feed .opDex").count() == min(10,available)
                         assert set(page.locator("#feed .opDex").all_text_contents()) <= {label}
                         assert page.locator("#feed .opDex .flagFace").count() == min(10,available)
@@ -221,6 +224,14 @@ def main() -> None:
                     # Locale-aware decimal formatting; monetary value always has one place.
                     example = page.evaluate("format(156643.9396)")
                     assert example.endswith(",9"), example
+                    # The verified on-chain archive must remain usable without the index.
+                    raw_count=page.evaluate("snapshot.trades.rows.length + burnRows().length")
+                    page.evaluate("window.savedMarket=snapshot.market;delete snapshot.market;feedDex='all';feedKind='all';expanded=false;list()")
+                    assert page.locator('#feed .operationRow').count()==min(10,raw_count)
+                    if raw_count>10:
+                        page.locator('#more').click()
+                        assert page.locator('#feed .operationRow').count()==min(50,raw_count)
+                    page.evaluate("snapshot.market=window.savedMarket;expanded=false;list()")
                     assert not errors, f"Javascript errors after filter/ranking checks at {width}: {errors}"
                     # Every mobile tab must be wholly visible (not clipped offscreen).
                     nav_rects = page.locator("#nav a").evaluate_all(
