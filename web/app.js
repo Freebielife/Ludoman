@@ -1116,7 +1116,10 @@ function poolOrder(pool) {
 function poolCard(pool,section) {
  const ru=lang==="ru";
  const card=el("article",undefined,"poolCard");
- card.dataset.quoteAddress=pool.token;card.dataset.venue=normalizeVenue(pool.dex);
+ card.dataset.quoteAddress=pool.token;
+ const venue=normalizeVenue(pool.dex),className={"STON.fi":"dex-ston","DeDust":"dex-dedust","TONCO":"dex-tonco"}[venue];
+ if(className)card.classList.add(className);
+ card.append(el("p",venue,"poolVenue"));card.dataset.venue=normalizeVenue(pool.dex);
  const status=poolStatus(pool);
  const labels=ru?{active:"Есть ликвидность",empty:"Без ликвидности",unknown:"Состояние неизвестно",closed:"Закрыт"}:
                   {active:"Has liquidity",empty:"No liquidity",unknown:"Status unknown",closed:"Closed"};
