@@ -7,10 +7,11 @@ from scripts.icon_pack import embedded_script
 from scripts.snapshot_codec import encode, decode
 from scripts.offline_snapshot import fit_snapshot
 from scripts.client_snapshot import write_client_snapshot
+from scripts.prepare_v2_snapshot import prepare
 
 root = Path(__file__).resolve().parent
 data = root / "data/snapshot.json"
-snapshot = json.loads(data.read_text())
+snapshot = prepare(root, json.loads(data.read_text()))
 web = root / "web"
 template = (web / "page.html").read_text()
 template = template.replace("/*ICONS*/", embedded_script())

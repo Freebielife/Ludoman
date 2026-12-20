@@ -1,3 +1,4 @@
+from scripts.request_budget import remaining, pause
 """LUDOMAN holder snapshot and confirmed burns from the jetton master's transactions."""
 import json
 import re
@@ -21,7 +22,7 @@ def fetch(path, attempts=3, *, api=API):
     for attempt in range(attempts):
         try:
             request = Request(api + path, headers={"Accept": "application/json", "User-Agent": "LUDOMAN-data/1.0"})
-            with urlopen(request, timeout=20) as response:
+            with urlopen(request, timeout=remaining(20)) as response:
                 return json.load(response)
         except (HTTPError, URLError, TimeoutError, ConnectionError) as error:
             if isinstance(error, HTTPError) and error.code not in (408, 429, 500, 502, 503, 504):
@@ -35,7 +36,7 @@ def fetch(path, attempts=3, *, api=API):
                     if int(retry_after) > 30:
                         raise
                     delay = max(delay, int(retry_after))
-            time.sleep(delay)
+            pause(delay)
 
 
 def raw_address(value):

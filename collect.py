@@ -78,7 +78,7 @@ def refresh():
                 section = {**result, "asOf": now}
             elif key == "trades":
                 cutoff = now - YEAR
-                previous = old if old.get("since", cutoff) <= cutoff else {}
+                previous = old
                 section = trades.collect(previous, cutoff, now)
             else:
                 start_at = max(1, old["asOf"] - 3600) if old.get("since") == 1 else 1
@@ -89,6 +89,8 @@ def refresh():
             elif key == "trades":
                 section["previousRanks"] = seller_ranks(old)
             snapshot[key] = section
+            if section.get("failed"):
+                errors.append(key)
             print(key, "OK", len(section.get("rows", section.get("holders", []))), flush=True)
         except Exception as error:
             errors.append(key)
