@@ -119,6 +119,24 @@ class PublishSnapshotTests(unittest.TestCase):
         self.assertEqual((self.editor / "README.md").read_text(), "race occurred during push")
         self.assertEqual((self.editor / "data/snapshot.json").read_text(), '{"updated":2}')
 
+    def test_rebuild_migration_publishes_matching_snapshot_and_archive(self):
+        self.worker_snapshot()
+        builder=self.editor/'build.py'
+        prefix=('import json\nfrom pathlib import Path\np=Path(".")\n'
+                'data=json.loads((p/"data/snapshot.json").read_text());data["migrated"]=True\n'
+                '(p/"data/snapshot.json").write_text(json.dumps(data))\n'
+                '(p/"data/legacy-unverified-dedust.json").write_text("archived proof")\n')
+        builder.write_text(prefix+builder.read_text())
+        git(self.editor,"add","build.py")
+        git(self.editor,"commit","-m","Add migration while collection runs")
+        git(self.editor,"push","origin","main")
+        mod.publish(self.worker)
+        git(self.editor,"pull","--ff-only")
+        import json
+        self.assertTrue(json.loads((self.editor/'data/snapshot.json').read_text())['migrated'])
+        self.assertEqual((self.editor/'data/legacy-unverified-dedust.json').read_text(),'archived proof')
+        self.assertEqual((self.editor/'index.html').read_text(),'v1|'+(self.editor/'data/snapshot.json').read_text())
+
     def test_no_changed_snapshot_does_not_create_commit(self):
         previous = git(self.worker, "rev-parse", "HEAD").stdout.strip()
         mod.publish(self.worker)
