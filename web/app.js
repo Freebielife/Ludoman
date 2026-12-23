@@ -486,9 +486,20 @@ function capFormat(n,compact=false){
  return number.toLocaleString(lang,{minimumFractionDigits:1,maximumFractionDigits:1,...(compact?{notation:"compact"}:{})});
 }
 function svg(tag,attrs){const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n}
-function volumeBars(start,end,width,left,right){
+function volumeBars(start,end,width,left,right,model){
+ if(model?.candleRows){
+   const bins=Array(30).fill(0),step=(end-start)/30;
+   // Whole original candles only; do not invent intrabar buy/sell splits.
+   for(const r of model.volumeRows)if(r.time>=start&&r.time<=end)bins[Math.min(29,Math.floor((r.time-start)/step))]+=r.volume;
+   $("volumeBuys").textContent=t("volumeTitle")+" · "+(model.volumeComplete?bins.reduce((a,b)=>a+b,0).toLocaleString(lang,{maximumFractionDigits:2})+" USD":"—");
+   $("volumeSells").textContent="";
+   const peak=Math.max(...bins),plot=svg("svg",{viewBox:"0 0 "+width+" 58",preserveAspectRatio:"none",role:"img","aria-label":t("volumeTitle")});
+   bins.forEach((value,i)=>{if(!value||!peak)return;const bar=svg("rect",{x:left+i*(right-left)/30,y:56-value/peak*52,width:Math.max(1,(right-left)/30-1),height:value/peak*52,fill:"#57cba1"});const title=svg("title",{});title.textContent=stamp(start+i*step)+" · "+value.toLocaleString(lang,{maximumFractionDigits:2})+" USD";bar.append(title);plot.append(bar)});
+   $("volumeEmpty").hidden=peak>0||!model.volumeComplete;$("tradeVolume").replaceChildren(...(peak>0?[plot]:[]));return;
+ }
+
  const main=$("tradeVolume");
- const rows=snapshot.trades?.rows||[];
+ const rows=(snapshot.trades?.rows||[]).filter(r=>r.pool==="EQDUK1q0zadi3cWKYZrqtIIavMazqgYKIFYRDBBhlIPTxQAV");
  const bins=Array.from({length:30},()=>({buy:0,sell:0}));
  const step=(end-start)/bins.length;
  if(step>0){
@@ -500,8 +511,8 @@ function volumeBars(start,end,width,left,right){
    }
  }
  const totals=bins.reduce((sum,bin)=>({buy:sum.buy+bin.buy,sell:sum.sell+bin.sell}),{buy:0,sell:0});
- $("volumeBuys").textContent=t("buys")+" · "+format(totals.buy)+" GRAM";
- $("volumeSells").textContent=t("sells")+" · "+format(totals.sell)+" GRAM";
+ $("volumeBuys").textContent=t("buys")+" · "+(model?.partial?"—":format(totals.buy)+" GRAM");
+ $("volumeSells").textContent=t("sells")+" · "+(model?.partial?"—":format(totals.sell)+" GRAM");
  const peak=Math.max(...bins.map(bin=>bin.buy+bin.sell));
  $("volumeEmpty").hidden=peak>0;
  const plot=svg("svg",{viewBox:"0 0 "+width+" 58",preserveAspectRatio:"none",role:"img","aria-label":t("volumeTitle")});
@@ -666,7 +677,7 @@ function chart(){
  $('lastPrice').textContent=model.latestCap!==null?capWithUnit(model.latestCap):'—';
  const change=$('capChange');change.textContent=model.change===null?'':(model.change>=0?'+':'')+format(model.change,2)+'%';
  change.className='capChange '+(model.change===null?'':model.change>=0?'capPositive':'capNegative');
- $('capPeriod').textContent=!points.length?t('no'):model.partial?t('capPartial')+' · '+t('since')+' '+stamp(points[0].time):t('periodNames')[period];
+ $('capPeriod').textContent=!points.length?t('no'):model.partial?t('partial'):t('periodNames')[period]+(!model.tradeCount?' · '+(lang==='ru'?'Нет сделок за период':'No trades in this period'):'');
  $('capLow').textContent=model.low===undefined?'':t('capLow')+' · '+capWithUnit(model.low);
  $('capHigh').textContent=model.high===undefined?'':t('capHigh')+' · '+capWithUnit(model.high);
  const plot=$('plot');plot.replaceChildren();
@@ -680,19 +691,25 @@ function chart(){
    const pad=(model.high-model.low)*.12||Math.max(model.low*.015,1e-12);
    const min=Math.max(0,model.low-pad),max=model.high+pad;
    const y=value=>bottom-(value-min)/(max-min)*(bottom-top);
+   const axisLabels=valuationAxisLabels(min,max,4,lang);
    for(let i=0;i<4;i++){
      const value=max-(max-min)*i/3, height=y(value);
      box.append(svg('path',{d:`M${left} ${height}H${right}`,stroke:'#344b5b','stroke-dasharray':'2 6'}));
-     const label=svg('text',{x:right+9,y:height+4});label.textContent=capFormat(value,true);box.append(label);
+     const label=svg('text',{x:right+9,y:height+4});label.textContent=axisLabels[i];label.classList.add("valuationTick");box.append(label);
    }
    const defs=svg('defs',{}),gradient=svg('linearGradient',{id:'capFill',x1:0,y1:0,x2:0,y2:1});
    gradient.append(svg('stop',{offset:'0%', 'stop-color':colour,'stop-opacity':'.26'}),svg('stop',{offset:'100%','stop-color':colour,'stop-opacity':'.015'}));defs.append(gradient);box.append(defs);
    const coords=points.map(p=>[x(p.time),y(p.cap)]),last=coords.at(-1),first=coords[0];
    box.append(svg('path',{d:`M${left} ${first[1]}H${right}`,stroke:'#7290a2','stroke-opacity':'.45','stroke-dasharray':'5 6'}));
    const line=coords.map((p,i)=>(i?'L':'M')+p.join(' ')).join(' ');
-   box.append(svg('path',{d:line+`L${right} ${last[1]}L${right} ${bottom+2}L${first[0]} ${bottom+2}Z`,fill:'url(#capFill)'}));
-   if(coords.length>1)box.append(svg('path',{d:line,fill:'none',stroke:colour,'stroke-width':2.7,'stroke-linejoin':'round','stroke-linecap':'round'}));
-   if(last[0]<right)box.append(svg('path',{d:`M${last[0]} ${last[1]}H${right}`,stroke:colour,'stroke-width':1.5,'stroke-dasharray':'4 5',opacity:'.7'}));
+   if(!model.partial&&model.tradeCount>0)box.append(svg('path',{d:line+`L${last[0]} ${bottom+2}L${first[0]} ${bottom+2}Z`,fill:'url(#capFill)'}));
+   if(coords.length>1){
+     for(let i=1;i<coords.length;i++){
+       const observed=points[i].observed!==false||points[i-1].observed!==false;
+       box.append(svg('path',{d:'M'+coords[i-1].join(' ')+'L'+coords[i].join(' '),fill:'none',stroke:colour,'stroke-width':observed?2.7:1.5,'stroke-dasharray':observed?'none':'4 5',opacity:observed?1:.6,'data-flat':String(!observed)}));
+     }
+   }
+   if(!model.partial&&last[0]<right)box.append(svg('path',{d:`M${last[0]} ${last[1]}H${right}`,stroke:colour,'stroke-width':1.5,'stroke-dasharray':'4 5',opacity:'.7'}));
    box.append(svg('circle',{cx:last[0],cy:last[1],r:4,fill:colour,stroke:'#e6fff5','stroke-width':1.5}));
    const cursorLine=svg('path',{stroke:'#c0d6e1','stroke-dasharray':'3 4',visibility:'hidden'});
    const cursor=svg('circle',{r:5,fill:'#10151c',stroke:colour,'stroke-width':3,visibility:'hidden'});box.append(cursorLine,cursor);
@@ -730,7 +747,7 @@ function chart(){
    const label=svg('text',{x:pos,y:234,'text-anchor':anchor});label.textContent=axisTime(time);box.append(label);
  }
  plot.append(box);
- volumeBars(start,end,width,left,right);
+ volumeBars(start,end,width,left,right,model);
 
 }
 /* Shared compact animated buying and selling icons. */
@@ -757,6 +774,14 @@ function stats(){
    [t("sells"),sells.length,t("volumeUnit")+" · "+format(sum(sells,"ton"))+" GRAM",trades,"sell"],
    ["👛 "+t("people"),count(buys)+" / "+count(sells),t("buyers")+" / "+t("sellersLabel"),trades,""],
    [t("burnedTotal"),format(sum(within(burns),"ludoman")),t("events")+" · "+within(burns).length,burns,"burn"]];
+ const indexed=marketStats(snapshot);
+ if(indexed){
+   const source={asOf:indexed.to,since:indexed.from,complete:true};
+   const usd=n=>n.toLocaleString(lang,{maximumFractionDigits:2})+" USD";
+   values[0]=[t("buys"),indexed.trades_buy,t("volumeUnit")+" · "+usd(indexed.volume_buy),source,"buy"];
+   values[1]=[t("sells"),indexed.trades_sell,t("volumeUnit")+" · "+usd(indexed.volume_sell),source,"sell"];
+   values[2]=["👛 "+t("people"),indexed.unique_buyers+" / "+indexed.unique_sellers,t("buyers")+" / "+t("sellersLabel"),source,""];
+ }
  $("stats").replaceChildren(...values.map(([label,value,detail,source,cls])=>{
    const complete=source&&source.complete!==false&&source.since<=source.asOf-day, item=el("div",undefined,"stat");
    const heading=el("span",undefined,"statHeading "+cls);
@@ -818,6 +843,16 @@ function renderBadgeFilterList(){
 }
 function listOperations(){list();}
 
+function indexedTradeRows(){
+ const recent=snapshot.market?.recent;
+ if(snapshot.market?.token!==MASTER||!recent||Date.now()/1000-recent.asOf>6*3600)return null;
+ return recent.rows.map(r=>({...r,dex:String(r.dex).startsWith("stonfi")?"STON.fi":String(r.dex).startsWith("dedust")?"DeDust":r.dex,wallet:rawLookupAddress(r.wallet),kind:r.is_buy?"buy":"sell",quote:"USD",quoteAmount:r.volume_usd,estimatedTokens:r.volume_usd/r.price_usd})).filter(r=>r.wallet&&Number.isFinite(r.estimatedTokens)&&r.estimatedTokens>0);
+}
+function nativeTradeValue(r){
+ if(r.quote!=="USD")return Number(r.ton);
+ const rate=(snapshot.rates?.rows||[]).filter(row=>row[0]<=r.time&&r.time-row[0]<2*day).at(-1)?.[1];
+ return rate>0?r.quoteAmount/rate:NaN;
+}
 function list(){
  const kinds=["all","buy","sell","burn"];
  select("filters",[t("filterAll"),t("buys"),t("sells"),t("burnCount")],kinds.indexOf(feedKind),i=>{feedKind=kinds[i];expanded=false;list()});
@@ -828,8 +863,8 @@ function list(){
  renderBadgeFilterList();
  const large=$("largeTrades").checked,threshold=$("minTradeSize").valueAsNumber;
  $("minTradeSize").disabled=!large;
- const combined=[...(snapshot.trades?.rows||[]),...burnRows()]
-  .filter(r=>!large||(r.kind!=="burn"&&Number.isFinite(threshold)&&threshold>=0&&Number(r.ton)>=threshold))
+ const combined=[...(indexedTradeRows()??snapshot.trades?.rows??[]),...burnRows()]
+  .filter(r=>!large||(r.kind!=="burn"&&Number.isFinite(threshold)&&threshold>=0&&nativeTradeValue(r)>=threshold))
   .filter(r=>feedDex==="all"||tradeVenue(r)?.key===feedDex)
   .filter(r=>(feedKind==="all"||r.kind===feedKind)
     &&(!$("feedDomains").checked||hasDomainBadge(r.wallet))
@@ -860,10 +895,11 @@ function list(){
    header.append(titleGroup,metadata);
    const amounts=el("div",undefined,"opAmounts");
    const token=el("div",undefined,"opAmount opToken");
-   token.append(el("strong",format(r.ludoman),"opAmountValue"),el("small","LUDOMAN","opAmountUnit"));
+   token.append(el("strong",r.estimatedTokens!=null?"≈ "+format(r.estimatedTokens):format(r.ludoman),"opAmountValue"),el("small","LUDOMAN","opAmountUnit"));
    const gram=el("div",undefined,"opAmount opGram");
-   const hasGram=r.ton!=null&&Number(r.ton)>0;
-   gram.append(el("strong",hasGram?format(r.ton):"—","opAmountValue"),el("small","GRAM","opAmountUnit"));
+   const quote=r.quote==="USD"?r.quoteAmount:r.ton;
+   const hasGram=quote!=null&&Number(quote)>0;
+   gram.append(el("strong",hasGram?Number(quote).toLocaleString(lang,{maximumFractionDigits:2}):"—","opAmountValue"),el("small",r.quote==="USD"?"USD":"GRAM","opAmountUnit"));
    amounts.append(token,gram);
    const footer=el("div",undefined,"opFooter");
    const wallet=el("div",undefined,"opWallet");
@@ -1211,7 +1247,7 @@ function renderChartControls(){
    try{localStorage.setItem("observatory-ludoman-currency",currency)}catch{}
    renderChartControls();chart();
  });
- select("periods",t("periodNames"),period,i=>{period=i;renderChartControls();chart();if(snapshot.offlinePreview&&snapshot.trades?.since>snapshot.trades.asOf-ranges[i])refresh({full:true})});
+ select("periods",t("periodNames"),period,i=>{period=i;renderChartControls();chart();if(snapshot.offlinePreview&&!marketCapSeries(snapshot,ranges[i],60,currency).candleRows&&snapshot.trades?.since>snapshot.trades.asOf-ranges[i])refresh({full:true})});
 }
 function renderBurnSummary(){
  const ru=lang==="ru", seen=new Set(), sums={burns:0n,zeroBurns:0n}, counts={burns:0,zeroBurns:0};
@@ -1292,17 +1328,17 @@ function renderSyncStatus(){
 const refresh=createSnapshotLoader({
  getSnapshot:()=>snapshot,
  applySnapshot:next=>{
-  for(const key of ["zeroBurns","identity","fragmentNumbers","pools","vesting","staking"]){
+  for(const key of ["market","zeroBurns","identity","fragmentNumbers","pools","vesting","staking"]){
     if(snapshot[key]&&(!next[key]||snapshot[key].asOf>next[key].asOf))next[key]=snapshot[key];
   }
-  const keys=["trades","holders","rates","methodology","burns","zeroBurns","domains","identity","badges","fragmentNumbers","pools","staking","vesting","serviceRegistry","errors"];
+  const keys=["market","trades","holders","rates","methodology","burns","zeroBurns","domains","identity","badges","fragmentNumbers","pools","staking","vesting","serviceRegistry","errors"];
   const changed=new Set(keys.filter(k=>JSON.stringify(snapshot[k])!==JSON.stringify(next[k])));
   snapshot=next;
   const any=(...keys)=>keys.some(k=>changed.has(k));
   if(any("burns","zeroBurns"))updateBurnTotals();
-  if(any("trades","holders","rates","methodology","burns","zeroBurns"))chart();
-  if(any("trades","burns","zeroBurns","rates","errors"))stats();
-  if(any("trades","holders","burns","zeroBurns","domains","identity","badges","fragmentNumbers","serviceRegistry","rates","errors")){
+  if(any("market","trades","holders","rates","methodology","burns","zeroBurns"))chart();
+  if(any("market","trades","burns","zeroBurns","rates","errors"))stats();
+  if(any("market","trades","holders","burns","zeroBurns","domains","identity","badges","fragmentNumbers","serviceRegistry","rates","errors")){
     list();ranks();renderLookup();
   }
   if(any("vesting","staking","holders","trades","rates","methodology","errors"))renderSupply();
